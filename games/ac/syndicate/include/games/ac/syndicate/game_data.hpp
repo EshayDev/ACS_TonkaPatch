@@ -46,6 +46,8 @@ namespace games {
             std::optional<std::uintptr_t> graph_sound_post_call;
             std::optional<std::uintptr_t> pad_rumble_request;
             std::optional<std::uintptr_t> pad_xinput_update;
+            std::optional<std::uintptr_t> pad_vibration_enabled;
+            std::optional<std::uintptr_t> pad_xinput_set_state_call;
         };
 
         // clang-format off
@@ -80,6 +82,10 @@ namespace games {
             {.name="PAD_RUMBLE_REQUEST",     .field=&ResolvedAddresses::pad_rumble_request,     .offset=0x00, .bytes="48 8B C4 89 50 10 53 41 54 41 57 48 81 EC D0 00 00 00 48 8B 1D ? ? ? ? 44 0F 29 40 A8"},
             // XInput pad update: call that rebuilds the motors from the requests / mov rax,[rbx+38h] <- here.
             {.name="PAD_XINPUT_UPDATE",      .field=&ResolvedAddresses::pad_xinput_update,      .offset=0x10, .bytes="40 53 56 57 48 83 EC 30 48 8B D9 E8 ? ? ? ? 48 8B 43 38 48 89 43 18"},
+            // XInput pad update, vibration on: mov rcx,[rbx+284h] (motor array) <- here / pack motors 0 and 1.
+            {.name="PAD_VIBRATION_ENABLED",  .field=&ResolvedAddresses::pad_vibration_enabled,  .offset=0x00, .bytes="48 8B 8B 84 02 00 00 F3 0F 10 01 F3 0F 59 05 ? ? ? ? F3 48 0F 2C C0 66 89 44 24 50"},
+            // XInput pad update: call XInputSetState(userIndex, &vibration) thunk.
+            {.name="PAD_XINPUT_SET_STATE",   .field=&ResolvedAddresses::pad_xinput_set_state_call, .offset=0x0B, .bytes="8B 8B 80 02 00 00 48 8D 54 24 50 E8 ? ? ? ? 48 8B CB E8"},
         });
         // clang-format on
     };
