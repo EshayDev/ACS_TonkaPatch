@@ -11,6 +11,7 @@
 #include "games/ac/syndicate/hooks/early_status.hpp"
 #include "games/ac/syndicate/hooks/flip_model.hpp"
 #include "games/ac/syndicate/hooks/fps_unlock.hpp"
+#include "games/ac/syndicate/hooks/impulse_probe.hpp"
 #include "games/ac/syndicate/hooks/language_unlock.hpp"
 #include "games/ac/syndicate/hooks/music_box_fix.hpp"
 #include "games/ac/syndicate/hooks/online_wait.hpp"
@@ -32,6 +33,7 @@ namespace games::ac::syndicate {
                                       CameraSmoothingHook,
                                       CarriageVelocityFixHook,
                                       MusicBoxFixHook,
+                                      ImpulseProbeHook,
                                       FPSUnlockHook,
                                       LanguageUnlockHook,
                                       XpBoostHudHook,
