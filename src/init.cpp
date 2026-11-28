@@ -26,7 +26,6 @@
 #include "mem/signatures.hpp"
 #include "mem/trampoline_pool.hpp"
 #include "registry/parsers.hpp"
-#include "vmp/debug_breakin.hpp"
 #include "vmp/integrity_bypass.hpp"
 #include "win32/pe.hpp"
 
@@ -147,11 +146,6 @@ namespace init {
             vmp::wait_for_unpack(stop);
             vmp::wait_for_integrity_blocked(stop);
             log::get()->info("VMP bypass active, .text writable via NtProtectVirtualMemory");
-
-            // After the packer has run: it installs the DbgUiRemoteBreakin hook
-            // during startup, so restoring earlier would simply be overwritten.
-            const auto breakin = vmp::restore_debug_breakin();
-            log::get()->info("DbgUiRemoteBreakin: {}", vmp::breakin_state_name(breakin));
         }
 
         auto scan_patterns() -> game::Addresses {

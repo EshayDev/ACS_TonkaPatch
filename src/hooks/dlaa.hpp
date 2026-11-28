@@ -59,8 +59,6 @@ namespace hooks {
         struct Config : config_base<Config> {
             // DLSS render preset letter: K (transformer, default) or J.
             ini_field<int, dlss_preset_parser> preset {"DLAA", "Preset", 11};
-            // 0 = off, 1 = motion vectors, 2 = reprojection error.
-            ini_field<int> debug_view {"DLAA", "DebugView", 0};
             // The game's depth buffer is reversed (near = 1).
             ini_field<bool> depth_inverted {"DLAA", "DepthInverted", true};
             // Depth to NDC z for the camera matrices TXAA is given: z = d * scale + bias.
@@ -71,30 +69,18 @@ namespace hooks {
             ini_field<bool> jitter {"DLAA", "Jitter", true};
             // Length of the jitter sequence; DLSS wants at least 8 for DLAA.
             ini_field<int> jitter_phases {"DLAA", "JitterPhases", 16};
-            // Flip the sign of the jitter DLSS is told about (testing aid).
-            ini_field<bool> invert_jitter_x {"DLAA", "InvertJitterX", false};
-            ini_field<bool> invert_jitter_y {"DLAA", "InvertJitterY", false};
-
-            // Jitter amplitude multiplier (testing aid, live).
-            ini_field<float> jitter_scale {"DLAA", "JitterScale", 1.0F};
-
             // Render without MSAA while TXAA is selected, leaving all anti-aliasing
             // to DLAA (run by an own pass, since the game skips TXAA without
             // MSAA). Live toggle.
             ini_field<bool> no_msaa {"DLAA", "NoMsaa", false};
 
-
-            static constexpr std::size_t field_count = 11;
+            static constexpr std::size_t field_count = 7;
             static constexpr auto        field_ptrs  = std::tuple {&Config::preset,
-                                                                   &Config::debug_view,
                                                                    &Config::depth_inverted,
                                                                    &Config::depth_scale,
                                                                    &Config::depth_bias,
                                                                    &Config::jitter,
                                                                    &Config::jitter_phases,
-                                                                   &Config::invert_jitter_x,
-                                                                   &Config::invert_jitter_y,
-                                                                   &Config::jitter_scale,
                                                                    &Config::no_msaa};
         };
 

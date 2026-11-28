@@ -33,7 +33,7 @@
 
 #include "hooks/hooks.hpp"
 
-// Replaces TxaaResolveDX (see txaa_recon.cpp for the reverse-engineered API)
+// Replaces TxaaResolveDX, the TXAA DLL export the game resolves through,
 // with NVIDIA DLSS running at native resolution (DLAA):
 //
 //   1. resolve the game's 2x/4x MSAA HDR colour into a single-sample texture,
@@ -64,21 +64,15 @@ namespace hooks {
 
         constexpr std::string_view kShaderSource = R"hlsl(
 Texture2D<float>    g_depth : register(t0);
-Texture2D<float4>   g_color : register(t1);
-Texture2D<float4>   g_prev  : register(t2);
-Texture2D<float2>   g_mv_in : register(t3);
 RWTexture2D<float2> g_mv    : register(u0);
-RWTexture2D<float4> g_out   : register(u1);
 RWTexture2D<float>  g_depth_out : register(u2);
-SamplerState        g_linear : register(s0);
 
 cbuffer Params : register(b0) {
     row_major float4x4 g_reproj; // current NDC -> previous clip
     float2 g_size;
     float  g_depth_scale;
     float  g_depth_bias;
-    uint   g_mode;
-    uint3  g_pad;
+    uint4  g_pad;
 };
 
 [numthreads(8, 8, 1)]
@@ -93,26 +87,6 @@ void cs_motion(uint3 id : SV_DispatchThreadID) {
     float2 prev_ndc = prev.xy / prev.w;
     float2 prev_uv  = float2(prev_ndc.x * 0.5 + 0.5, 0.5 - prev_ndc.y * 0.5);
     g_mv[id.xy] = (prev_uv - uv) * g_size;
-}
-
-[numthreads(8, 8, 1)]
-void cs_debug(uint3 id : SV_DispatchThreadID) {
-    if (any(id.xy >= (uint2)g_size)) {
-        return;
-    }
-    float2 mv = g_mv_in.Load(int3(id.xy, 0));
-    float4 c  = g_color.Load(int3(id.xy, 0));
-    if (g_mode == 1) {
-        // Red/green = horizontal/vertical motion, full at 32 px per frame.
-        g_out[id.xy] = float4(saturate(abs(mv) / 32.0), 0.0, 1.0);
-    } else {
-        // Difference to last frame fetched along the motion vector: black where
-        // the vectors line the two frames up, bright where they do not.
-        float2 uv  = (id.xy + 0.5 + mv) / g_size;
-        float4 p   = g_prev.SampleLevel(g_linear, uv, 0);
-        float3 err = abs(c.rgb - p.rgb) / (max(c.rgb, p.rgb) + 1e-3);
-        g_out[id.xy] = float4(err, 1.0);
-    }
 }
 
 // NoMsaa: the scene depth buffer (any depth format) into R32_FLOAT.
@@ -130,18 +104,15 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             std::array<float, 2>          size {};
             float                         depth_scale {};
             float                         depth_bias {};
-            std::uint32_t                 mode {};
-            std::array<std::uint32_t, 3>  pad {};
+            std::array<std::uint32_t, 4>  pad {};
         };
         static_assert(sizeof(Constants) == 96);
 
         struct DeviceObjects {
             ComPtr<ID3D11Device>          device;
             ComPtr<ID3D11ComputeShader>   cs_motion;
-            ComPtr<ID3D11ComputeShader>   cs_debug;
             ComPtr<ID3D11ComputeShader>   cs_depth;
             ComPtr<ID3D11Buffer>          constants;
-            ComPtr<ID3D11SamplerState>    linear;
             NVSDK_NGX_Parameter          *ngx_params = nullptr;
             bool                          ngx_init   = false;
         };
@@ -152,14 +123,10 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             DXGI_FORMAT                       color_format = DXGI_FORMAT_UNKNOWN;
             DXGI_FORMAT                       out_format   = DXGI_FORMAT_UNKNOWN;
             ComPtr<ID3D11Texture2D>           color;
-            ComPtr<ID3D11ShaderResourceView>  color_srv;
-            ComPtr<ID3D11Texture2D>           prev;
-            ComPtr<ID3D11ShaderResourceView>  prev_srv;
             ComPtr<ID3D11Texture2D>           mv;
             ComPtr<ID3D11ShaderResourceView>  mv_srv;
             ComPtr<ID3D11UnorderedAccessView> mv_uav;
             ComPtr<ID3D11Texture2D>           out;
-            ComPtr<ID3D11UnorderedAccessView> out_uav;
             ComPtr<ID3D11Texture2D>           depth; // NoMsaa: R32_FLOAT copy of the scene depth
             ComPtr<ID3D11ShaderResourceView>  depth_srv;
             ComPtr<ID3D11UnorderedAccessView> depth_uav;
@@ -185,12 +152,6 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
         bool                  g_have_last = false;
         bool                  g_announced = false;
         std::atomic<bool>     g_failed {false};
-
-        // DebugView probe: reads the depth buffer back to the CPU every couple
-        // of seconds and logs it beside the camera matrices, to pin down what
-        // the depth values mean. Stalls the GPU; debug only.
-        ComPtr<ID3D11Texture2D> g_probe_tex;
-        ULONGLONG               g_probe_last = 0;
 
         // ---- Sub-pixel jitter (phase 2) ----
         //
@@ -281,9 +242,8 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             const auto &cfg    = hooks::registry().config<Tag>();
             const auto  phases = static_cast<std::uint32_t>(std::clamp(cfg.jitter_phases.get(), 1, 256));
             const std::uint32_t i     = (g_jit.index % phases) + 1;
-            const float         scale = cfg.jitter_scale.get();
-            const float         jx    = (halton(i, 2) - 0.5F) * scale; // pixels, +x right
-            const float         jy    = (halton(i, 3) - 0.5F) * scale; // pixels, +y down
+            const float         jx    = halton(i, 2) - 0.5F; // pixels, +x right
+            const float         jy    = halton(i, 3) - 0.5F; // pixels, +y down
             const std::array<float, 2> off {2.0F * jx / static_cast<float>(w), -2.0F * jy / static_cast<float>(h)};
             return off;
         }
@@ -453,117 +413,6 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             return u;
         }
 
-        auto mat_str(const float *m) -> std::string {
-            std::string s;
-            for (int r = 0; r < 4; ++r) {
-                s += std::format(" [{:.6g} {:.6g} {:.6g} {:.6g}]",
-                                 m[r * 4 + 0], m[r * 4 + 1], m[r * 4 + 2], m[r * 4 + 3]); // NOLINT
-            }
-            return s;
-        }
-
-        void probe_depth(ID3D11DeviceContext      *ctx,
-                         ID3D11ShaderResourceView *depth,
-                         const float              *mvp_current,
-                         const float              *mvp_prior,
-                         const std::array<double, 16> &reproj,
-                         float                     depth_scale,
-                         float                     depth_bias) {
-            const ULONGLONG now = GetTickCount64();
-            if (now - g_probe_last < 2000) {
-                return;
-            }
-            g_probe_last = now;
-
-            ComPtr<ID3D11Resource>  res;
-            ComPtr<ID3D11Texture2D> tex;
-            depth->GetResource(&res);
-            if (FAILED(res.As(&tex))) {
-                return;
-            }
-            D3D11_TEXTURE2D_DESC td {};
-            tex->GetDesc(&td);
-            D3D11_SHADER_RESOURCE_VIEW_DESC vd {};
-            depth->GetDesc(&vd);
-
-            D3D11_TEXTURE2D_DESC sd = td;
-            sd.MipLevels      = 1;
-            sd.ArraySize      = 1;
-            sd.SampleDesc     = {1, 0};
-            sd.Usage          = D3D11_USAGE_STAGING;
-            sd.BindFlags      = 0;
-            sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            sd.MiscFlags      = 0;
-            if (g_probe_tex) {
-                D3D11_TEXTURE2D_DESC have {};
-                g_probe_tex->GetDesc(&have);
-                if (have.Width != sd.Width || have.Height != sd.Height || have.Format != sd.Format) {
-                    g_probe_tex.Reset();
-                }
-            }
-            if (!g_probe_tex && FAILED(g_dev.device->CreateTexture2D(&sd, nullptr, &g_probe_tex))) {
-                log::get()->warn("DLAA probe: staging texture failed");
-                return;
-            }
-            ctx->CopySubresourceRegion(g_probe_tex.Get(), 0, 0, 0, 0, tex.Get(), 0, nullptr);
-            D3D11_MAPPED_SUBRESOURCE m {};
-            if (FAILED(ctx->Map(g_probe_tex.Get(), 0, D3D11_MAP_READ, 0, &m))) {
-                log::get()->warn("DLAA probe: map failed");
-                return;
-            }
-            const auto *base = static_cast<const std::uint8_t *>(m.pData);
-            auto at = [&](UINT x, UINT y) -> float {
-                float v = 0.0F;
-                std::memcpy(&v, base + static_cast<std::size_t>(y) * m.RowPitch + x * 4U, 4); // NOLINT
-                return v;
-            };
-
-            float  lo = 3.4e38F, hi = -3.4e38F;
-            double sum = 0.0;
-            int    n   = 0;
-            for (UINT y = 0; y < sd.Height; y += 8) {
-                for (UINT x = 0; x < sd.Width; x += 8) {
-                    const float v = at(x, y);
-                    lo = (std::min)(lo, v);
-                    hi = (std::max)(hi, v);
-                    sum += v;
-                    ++n;
-                }
-            }
-            log::get()->info("DLAA probe: depth tex fmt {} {}x{} mips {} samples {}, view fmt {} dim {}; "
-                             "min {:.6g} max {:.6g} mean {:.6g}",
-                             static_cast<int>(td.Format), td.Width, td.Height, td.MipLevels,
-                             td.SampleDesc.Count, static_cast<int>(vd.Format),
-                             static_cast<int>(vd.ViewDimension), lo, hi, n > 0 ? sum / n : 0.0);
-
-            // A 5x3 grid of samples with the motion vector the shader computes there.
-            for (int gy = 1; gy <= 3; ++gy) {
-                std::string line;
-                for (int gx = 1; gx <= 5; ++gx) {
-                    const UINT  x = sd.Width * static_cast<UINT>(gx) / 6;
-                    const UINT  y = sd.Height * static_cast<UINT>(gy) / 4;
-                    const float d = at(x, y);
-                    const double u  = (x + 0.5) / sd.Width;
-                    const double v  = (y + 0.5) / sd.Height;
-                    const std::array<double, 4> c {u * 2 - 1, 1 - v * 2, d * depth_scale + depth_bias, 1.0};
-                    std::array<double, 4> p {};
-                    for (std::size_t r = 0; r < 4; ++r) {
-                        for (std::size_t k = 0; k < 4; ++k) {
-                            p.at(r) += reproj.at(r * 4 + k) * c.at(k);
-                        }
-                    }
-                    const double pu  = (p[0] / p[3]) * 0.5 + 0.5;
-                    const double pv  = 0.5 - (p[1] / p[3]) * 0.5;
-                    line += std::format(" ({},{}) d={:.6g} mv=({:.2f},{:.2f})", x, y, d,
-                                        (pu - u) * sd.Width, (pv - v) * sd.Height);
-                }
-                log::get()->info("DLAA probe:{}", line);
-            }
-            ctx->Unmap(g_probe_tex.Get(), 0);
-            log::get()->info("DLAA probe: current{}", mat_str(mvp_current));
-            log::get()->info("DLAA probe: prior  {}", mat_str(mvp_prior));
-        }
-
         auto hr_str(HRESULT hr) -> std::string {
             return std::format("0x{:08X}", static_cast<std::uint32_t>(hr));
         }
@@ -727,8 +576,7 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
 
             HRESULT hr = S_OK;
 
-            if (!compile("cs_motion", g_dev.cs_motion) || !compile("cs_debug", g_dev.cs_debug) ||
-                !compile("cs_depth", g_dev.cs_depth)) {
+            if (!compile("cs_motion", g_dev.cs_motion) || !compile("cs_depth", g_dev.cs_depth)) {
                 return false;
             }
 
@@ -742,20 +590,10 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
                 return fail(std::format("CreateBuffer failed: {}", hr_str(hr)));
             }
 
-            D3D11_SAMPLER_DESC sd {};
-            sd.Filter   = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            sd.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sd.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sd.MaxLOD   = D3D11_FLOAT32_MAX;
-            hr          = device->CreateSamplerState(&sd, &g_dev.linear);
-            if (FAILED(hr)) {
-                return fail(std::format("CreateSamplerState failed: {}", hr_str(hr)));
-            }
             return true;
         }
 
-        // NGX is set up on first use by DLSS, so DebugView runs never load it.
+        // NGX is set up on first use by DLSS.
         auto init_ngx(ID3D11Device *device) -> bool {
             // NGX looks for nvngx_dlss.dll in the game folder and then in the
             // folder this ASI was loaded from, where the release ships it.
@@ -837,14 +675,10 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             constexpr UINT srv = D3D11_BIND_SHADER_RESOURCE;
             constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
             HRESULT hr = make_tex(w, h, color_fmt, srv, g_sized.color);
-            if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(g_sized.color.Get(), nullptr, &g_sized.color_srv);
-            if (SUCCEEDED(hr)) hr = make_tex(w, h, color_fmt, srv, g_sized.prev);
-            if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(g_sized.prev.Get(), nullptr, &g_sized.prev_srv);
             if (SUCCEEDED(hr)) hr = make_tex(w, h, DXGI_FORMAT_R16G16_FLOAT, srv | uav, g_sized.mv);
             if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(g_sized.mv.Get(), nullptr, &g_sized.mv_srv);
             if (SUCCEEDED(hr)) hr = dev->CreateUnorderedAccessView(g_sized.mv.Get(), nullptr, &g_sized.mv_uav);
             if (SUCCEEDED(hr)) hr = make_tex(w, h, out_fmt, srv | uav, g_sized.out);
-            if (SUCCEEDED(hr)) hr = dev->CreateUnorderedAccessView(g_sized.out.Get(), nullptr, &g_sized.out_uav);
             if (SUCCEEDED(hr)) hr = make_tex(w, h, DXGI_FORMAT_R32_FLOAT, srv | uav, g_sized.depth);
             if (SUCCEEDED(hr)) hr = dev->CreateShaderResourceView(g_sized.depth.Get(), nullptr, &g_sized.depth_srv);
             if (SUCCEEDED(hr)) hr = dev->CreateUnorderedAccessView(g_sized.depth.Get(), nullptr, &g_sized.depth_uav);
@@ -1063,8 +897,7 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
                 return false;
             }
 
-            const auto &cfg        = hooks::registry().config<Tag>();
-            const int   debug_view = cfg.debug_view.get();
+            const auto &cfg = hooks::registry().config<Tag>();
 
             // Camera reprojection: current NDC -> previous clip space, on the
             // unjittered matrices so motion vectors carry no jitter.
@@ -1076,10 +909,8 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             }
             const Mat4 reproj = mul(to_mat(prior_u.m.data()), cur_inv);
             // NDC offset -> pixels (+y down), the convention DLSS expects.
-            const float jitter_x = cur_u.ox * static_cast<float>(w) * 0.5F *
-                                   (cfg.invert_jitter_x.get() ? -1.0F : 1.0F);
-            const float jitter_y = -cur_u.oy * static_cast<float>(h) * 0.5F *
-                                   (cfg.invert_jitter_y.get() ? -1.0F : 1.0F);
+            const float jitter_x = cur_u.ox * static_cast<float>(w) * 0.5F;
+            const float jitter_y = -cur_u.oy * static_cast<float>(h) * 0.5F;
             g_jit_width.store(w, std::memory_order_relaxed);
             g_jit_height.store(h, std::memory_order_relaxed);
             if (g_jit_logged < 8 && (jitter_x != 0.0F || jitter_y != 0.0F)) {
@@ -1091,7 +922,7 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             std::memcpy(cur_copy.data(), mvp_current, sizeof(cur_copy));
             StateScope scope(ctx);
 
-            if (debug_view == 0 && !ensure_feature(ctx, cfg.preset.get(), cfg.depth_inverted.get())) {
+            if (!ensure_feature(ctx, cfg.preset.get(), cfg.depth_inverted.get())) {
                 return false;
             }
             // DLSS history carries over only while each frame's prior camera is
@@ -1112,7 +943,6 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             k.size        = {static_cast<float>(w), static_cast<float>(h)};
             k.depth_scale = cfg.depth_scale.get();
             k.depth_bias  = cfg.depth_bias.get();
-            k.mode        = static_cast<std::uint32_t>(debug_view);
             D3D11_MAPPED_SUBRESOURCE mapped {};
             if (FAILED(ctx->Map(g_dev.constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
                 return fail("mapping the constant buffer failed");
@@ -1122,10 +952,8 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
 
             const UINT groups_x = (w + 7) / 8;
             const UINT groups_y = (h + 7) / 8;
-            ID3D11Buffer       *cb      = g_dev.constants.Get();
-            ID3D11SamplerState *sampler = g_dev.linear.Get();
+            ID3D11Buffer *cb = g_dev.constants.Get();
             ctx->CSSetConstantBuffers(0, 1, &cb);
-            ctx->CSSetSamplers(0, 1, &sampler);
 
             if (copy_depth) {
                 std::array<ID3D11UnorderedAccessView *, 3> uavs {nullptr, nullptr, g_sized.depth_uav.Get()};
@@ -1148,17 +976,7 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
                 clear_cs(ctx);
             }
 
-            if (debug_view != 0) {
-                std::array<ID3D11ShaderResourceView *, 4> srvs {
-                    depth, g_sized.color_srv.Get(), g_sized.prev_srv.Get(), g_sized.mv_srv.Get()};
-                std::array<ID3D11UnorderedAccessView *, 2> uavs {nullptr, g_sized.out_uav.Get()};
-                ctx->CSSetShader(g_dev.cs_debug.Get(), nullptr, 0);
-                ctx->CSSetShaderResources(0, static_cast<UINT>(srvs.size()), srvs.data());
-                ctx->CSSetUnorderedAccessViews(0, static_cast<UINT>(uavs.size()), uavs.data(), nullptr);
-                ctx->Dispatch(groups_x, groups_y, 1);
-                clear_cs(ctx);
-                ctx->CopyResource(g_sized.prev.Get(), g_sized.color.Get());
-            } else {
+            {
                 NVSDK_NGX_D3D11_DLSS_Eval_Params ep {};
                 ep.Feature.pInColor                   = g_sized.color.Get();
                 ep.Feature.pInOutput                  = g_sized.out.Get();
@@ -1179,10 +997,6 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             }
 
             ctx->CopySubresourceRegion(dst_tex, dst_sub, 0, 0, 0, g_sized.out.Get(), 0, nullptr);
-
-            if (debug_view != 0) {
-                probe_depth(ctx, depth, mvp_current, mvp_prior, reproj, k.depth_scale, k.depth_bias);
-            }
 
             g_last_current = cur_copy;
             g_have_last    = true;

@@ -11,7 +11,6 @@
 #include "hooks/early_status.hpp"
 #include "hooks/flip_model.hpp"
 #include "hooks/fps_unlock.hpp"
-#include "hooks/impulse_probe.hpp"
 #include "hooks/impulse_triggers.hpp"
 #include "hooks/language_unlock.hpp"
 #include "hooks/music_box_fix.hpp"
@@ -19,7 +18,6 @@
 #include "hooks/platform_specs_fix.hpp"
 #include "hooks/prompt_override.hpp"
 #include "hooks/resolution_fix.hpp"
-#include "hooks/txaa_recon.hpp"
 #include "hooks/xp_boost_hud.hpp"
 
 namespace hooks {
@@ -35,15 +33,13 @@ namespace hooks {
                                game::CameraSmoothingHook,
                                game::CarriageVelocityFixHook,
                                game::MusicBoxFixHook,
-                               game::ImpulseProbeHook,
                                game::ImpulseTriggersHook,
                                game::FPSUnlockHook,
                                game::LanguageUnlockHook,
                                game::XpBoostHudHook,
                                game::OnlineWaitHook,
                                game::FlipModelHook,
-                               game::DlaaHook,
-                               game::TxaaReconHook>;
+                               game::DlaaHook>;
 
     auto registry() -> Registry<AllHooks> &;
 } // namespace hooks
