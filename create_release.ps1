@@ -13,9 +13,9 @@ $OutDir    = "build/x64/bin/Release"
 $ZipFolder = "build/release_tmp"
 
 if (-not $Version) {
-    $cmake = Get-Content "games/ac/syndicate/CMakeLists.txt" -Raw
+    $cmake = Get-Content "CMakeLists.txt" -Raw
     if ($cmake -match 'VERSION\s+(\d+\.\d+\.\d+)') { $Version = $Matches[1] }
-    else { Write-Error "Could not read the version from games/ac/syndicate/CMakeLists.txt"; exit 1 }
+    else { Write-Error "Could not read the version from CMakeLists.txt"; exit 1 }
 }
 Write-Host "Building $Name $Version"
 
@@ -32,7 +32,9 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Remove-Item -Recurse -Force $ZipFolder -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $ZipFolder | Out-Null
 Copy-Item "$OutDir/$Name.asi" $ZipFolder/
-Copy-Item "games/ac/syndicate/$Name.ini" $ZipFolder/
+# DLAA loads the DLSS runtime from the ASI's own directory.
+Copy-Item "$OutDir/nvngx_dlss.dll" $ZipFolder/
+Copy-Item "$Name.ini" $ZipFolder/
 New-Item -ItemType Directory -Path "$ZipFolder/licenses" | Out-Null
 Copy-Item "licenses/*" "$ZipFolder/licenses/"
 

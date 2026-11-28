@@ -91,14 +91,8 @@ IncludeCategories:
   - Regex: '^<'
     Priority: 25
   # Logger (foundational utility, before other project headers)
-  - Regex: '^"core/logger\.hpp"'
+  - Regex: '^"logger\.hpp"'
     Priority: 50
-  # Core project headers
-  - Regex: '^"core/'
-    Priority: 60
-  # Game project headers
-  - Regex: '^"games/'
-    Priority: 70
   # Other project headers
   - Regex: '^"'
     Priority: 80

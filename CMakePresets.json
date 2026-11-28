@@ -10,7 +10,7 @@
             "binaryDir": "${sourceDir}/build/x64",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "PATCHFIX_WERROR": "OFF"
+                "TONKAPATCH_WERROR": "OFF"
             },
             "condition": {
                 "type": "equals",
@@ -27,7 +27,7 @@
             "binaryDir": "${sourceDir}/build/x64",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
-                "PATCHFIX_WERROR": "OFF"
+                "TONKAPATCH_WERROR": "OFF"
             },
             "condition": {
                 "type": "equals",

@@ -1,0 +1,70 @@
+#pragma once
+
+#include <cstdint>
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+
+#include "registry/config_base.hpp"
+#include "registry/hook_traits.hpp"
+#include "registry/ini_field.hpp"
+#include "registry/parsers.hpp"
+
+#include "game/addresses.hpp"
+
+namespace game {
+    enum class PromptType : std::uint8_t {
+        Xbox        = 2,
+        PlayStation = 5,
+    };
+
+    struct PromptOverrideHook {};
+} // namespace game
+
+namespace hooks {
+    template<>
+    struct default_parser<game::PromptType> {
+        [[maybe_unused]] static auto operator()(const std::string &s)
+            -> game::PromptType {
+            using PT              = game::PromptType;
+            constexpr auto table  = std::to_array<std::pair<std::string_view, PT>>({
+                {"Xbox", PT::Xbox},
+                {"PlayStation", PT::PlayStation},
+            });
+            auto           result = detail::parse_enum(s, table, PT::PlayStation);
+            if (result != PT::Xbox && result != PT::PlayStation) {
+                return PT::PlayStation;
+            }
+            return result;
+        }
+    };
+
+    template<>
+    struct HookTraits<game::PromptOverrideHook> {
+        using Addrs        = game::Addresses;
+        using PatternField = std::optional<std::uintptr_t> Addrs::*;
+
+        static constexpr std::string_view name = "PromptOverride";
+        static constexpr std::string_view section = "Button Prompt Override";
+        static constexpr bool             enabled_by_default = false;
+
+        static constexpr auto required_patterns = std::array<PatternField, 1> {
+            &Addrs::get_active_device_type,
+        };
+        static constexpr auto optional_patterns = std::array<PatternField, 0> {};
+
+        struct Config : config_base<Config> {
+            ini_field<game::PromptType> type {
+                "Button Prompt Override", "Type", game::PromptType::PlayStation};
+
+            static constexpr std::size_t field_count = 1;
+            static constexpr auto        field_ptrs  = std::tuple {&Config::type};
+        };
+
+        static auto install(const Addrs &addrs) -> bool;
+    };
+} // namespace hooks

@@ -3,67 +3,94 @@ cmake_minimum_required(VERSION 3.28)
 # spdlog's cmake_minimum_required(VERSION 3.10) is the binding constraint
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
-project(PatchFix LANGUAGES CXX)
+project(ACS_TonkaPatch
+    LANGUAGES CXX RC
+    VERSION 1.0.0
+)
 
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# Preset builds live in build/<arch>. Point build/compile_commands.json at the
-# most recently configured or built one so clangd follows whichever arch is in
-# use. CMake has no variable for it, but only Ninja and Makefile generators
-# write a compile database.
-cmake_path(GET CMAKE_BINARY_DIR PARENT_PATH PATCHFIX_BUILD_ROOT)
-if(CMAKE_GENERATOR MATCHES "Ninja|Makefiles" AND PATCHFIX_BUILD_ROOT STREQUAL "${CMAKE_SOURCE_DIR}/build")
-    cmake_path(GET CMAKE_BINARY_DIR FILENAME PATCHFIX_BUILD_ARCH_DIR)
-    set(PATCHFIX_COMPILE_DB_TARGET "${PATCHFIX_BUILD_ARCH_DIR}/compile_commands.json")
-    set(PATCHFIX_COMPILE_DB_LINK "${PATCHFIX_BUILD_ROOT}/compile_commands.json")
-    file(CREATE_LINK "${PATCHFIX_COMPILE_DB_TARGET}" "${PATCHFIX_COMPILE_DB_LINK}" SYMBOLIC)
-    add_custom_target(PatchFix.CompileDbLink ALL
-        COMMAND "${CMAKE_COMMAND}" -E create_symlink "${PATCHFIX_COMPILE_DB_TARGET}" "${PATCHFIX_COMPILE_DB_LINK}"
-        VERBATIM
-    )
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "ACS_TonkaPatch is x64 only")
 endif()
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+option(TONKAPATCH_WERROR "Treat warnings as errors" OFF)
+
 include(cmake/deps/safetyhook.cmake)
 include(cmake/deps/Hooking.Patterns.cmake)
 include(cmake/deps/mINI.cmake)
 include(cmake/deps/spdlog.cmake)
-if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    include(cmake/deps/dlss.cmake)
-endif()
+include(cmake/deps/dlss.cmake)
 
-set(PATCHFIX_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/core")
-set(PATCHFIX_GAMES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/games")
-include(cmake/PatchFix.cmake)
+# ---- Generated version info -------------------------------------------------
 
-option(PATCHFIX_WERROR "Treat warnings as errors" OFF)
+set(GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+configure_file(src/resources/plugin_info.hpp.in "${GENERATED_DIR}/plugin_info.hpp" @ONLY)
+configure_file(src/resources/version.rc.in "${GENERATED_DIR}/version.rc" @ONLY)
 
-# clang-cl reads "-Wall" as "-Weverything", and only the frontend variant tells the two clang drivers apart.
-set(PATCHFIX_MSVC_FRONTEND $<OR:$<CXX_COMPILER_ID:MSVC>,$<STREQUAL:${CMAKE_CXX_COMPILER_FRONTEND_VARIANT},MSVC>>)
+# ---- Plugin -----------------------------------------------------------------
 
-set(SHARED_COMPILE_OPTIONS
-    $<${PATCHFIX_MSVC_FRONTEND}:
-        /W4
-        /wd4201
-        $<$<BOOL:${PATCHFIX_WERROR}>:/WX>
-    >
-    $<$<AND:$<CXX_COMPILER_ID:Clang,AppleClang,GNU>,$<NOT:${PATCHFIX_MSVC_FRONTEND}>>:
-        -Wall -Wextra -Wpedantic
-        $<$<BOOL:${PATCHFIX_WERROR}>:-Werror>
-    >
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*.cpp")
+add_library(${PROJECT_NAME} SHARED ${SOURCES} "${GENERATED_DIR}/version.rc")
+
+set_target_properties(${PROJECT_NAME} PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    PREFIX ""
+    SUFFIX ".asi"
 )
 
-set(SHARED_COMPILE_DEFINITIONS
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
+target_include_directories(${PROJECT_NAME} PRIVATE src "${GENERATED_DIR}")
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    safetyhook
+    HookingPatterns
+    mINI
+    spdlog::spdlog_header_only
+    NGX::SDK
+    winmm
 )
 
-add_subdirectory(core)
+target_compile_definitions(${PROJECT_NAME} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-add_subdirectory(games)
+# clang-cl reads "-Wall" as "-Weverything", so warnings use the MSVC spelling.
+target_compile_options(${PROJECT_NAME} PRIVATE
+    /W4
+    /wd4201
+    /GS
+    $<$<BOOL:${TONKAPATCH_WERROR}>:/WX>
+    # Release builds keep a PDB so crash dumps and stack traces are readable.
+    $<$<CONFIG:Release>:/Z7>
+)
+
+target_link_options(${PROJECT_NAME} PRIVATE
+    /DYNAMICBASE
+    /NXCOMPAT
+    # Custom entry point: skips CRT static teardown on process exit (see dllmain.cpp).
+    /ENTRY:patch_dll_entry
+    $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>
+)
+
+target_precompile_headers(${PROJECT_NAME} PRIVATE
+    <Windows.h>
+    <mini/ini.h>
+    <spdlog/spdlog.h>
+)
+
+# ---- Ship the INI and the DLSS runtime beside the ASI -------------------------
+
+# The DLAA hook points NGX at the ASI's own directory to find nvngx_dlss.dll.
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/${PROJECT_NAME}.ini"
+        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/${PROJECT_NAME}.ini"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${DLSS_RUNTIME_DLL}"
+        "$<TARGET_FILE_DIR:${PROJECT_NAME}>/nvngx_dlss.dll"
+)

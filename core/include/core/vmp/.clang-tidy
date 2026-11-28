@@ -1,3 +1,0 @@
-InheritParentConfig: true
-Checks: >
-  -cppcoreguidelines-pro-type-reinterpret-cast,
