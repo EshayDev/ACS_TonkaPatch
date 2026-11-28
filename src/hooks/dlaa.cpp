@@ -242,8 +242,9 @@ void cs_depth(uint3 id : SV_DispatchThreadID) {
             const auto &cfg    = hooks::registry().config<Tag>();
             const auto  phases = static_cast<std::uint32_t>(std::clamp(cfg.jitter_phases.get(), 1, 256));
             const std::uint32_t i     = (g_jit.index % phases) + 1;
-            const float         jx    = halton(i, 2) - 0.5F; // pixels, +x right
-            const float         jy    = halton(i, 3) - 0.5F; // pixels, +y down
+            const float         scale = cfg.jitter_scale.get();
+            const float         jx    = (halton(i, 2) - 0.5F) * scale; // pixels, +x right
+            const float         jy    = (halton(i, 3) - 0.5F) * scale; // pixels, +y down
             const std::array<float, 2> off {2.0F * jx / static_cast<float>(w), -2.0F * jy / static_cast<float>(h)};
             return off;
         }

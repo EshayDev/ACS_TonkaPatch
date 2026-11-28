@@ -69,18 +69,21 @@ namespace hooks {
             ini_field<bool> jitter {"DLAA", "Jitter", true};
             // Length of the jitter sequence; DLSS wants at least 8 for DLAA.
             ini_field<int> jitter_phases {"DLAA", "JitterPhases", 16};
+            // Jitter amplitude multiplier; the right value depends on resolution. Live.
+            ini_field<float> jitter_scale {"DLAA", "JitterScale", 1.0F};
             // Render without MSAA while TXAA is selected, leaving all anti-aliasing
             // to DLAA (run by an own pass, since the game skips TXAA without
             // MSAA). Live toggle.
-            ini_field<bool> no_msaa {"DLAA", "NoMsaa", false};
+            ini_field<bool> no_msaa {"DLAA", "NoMsaa", true};
 
-            static constexpr std::size_t field_count = 7;
+            static constexpr std::size_t field_count = 8;
             static constexpr auto        field_ptrs  = std::tuple {&Config::preset,
                                                                    &Config::depth_inverted,
                                                                    &Config::depth_scale,
                                                                    &Config::depth_bias,
                                                                    &Config::jitter,
                                                                    &Config::jitter_phases,
+                                                                   &Config::jitter_scale,
                                                                    &Config::no_msaa};
         };
 
