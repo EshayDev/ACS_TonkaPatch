@@ -75,13 +75,13 @@ namespace hooks {
             ini_field<bool> invert_jitter_x {"DLAA", "InvertJitterX", false};
             ini_field<bool> invert_jitter_y {"DLAA", "InvertJitterY", false};
 
-            // Jitter amplitude multiplier (testing aid, live).
+            // Jitter amplitude multiplier; the right value depends on resolution. Live.
             ini_field<float> jitter_scale {"DLAA", "JitterScale", 1.0F};
 
             // Render without MSAA while TXAA is selected, leaving all anti-aliasing
             // to DLAA (run by an own pass, since the game skips TXAA without
             // MSAA). Live toggle.
-            ini_field<bool> no_msaa {"DLAA", "NoMsaa", false};
+            ini_field<bool> no_msaa {"DLAA", "NoMsaa", true};
 
 
             static constexpr std::size_t field_count = 11;
