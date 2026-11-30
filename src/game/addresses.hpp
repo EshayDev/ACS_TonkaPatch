@@ -38,6 +38,8 @@ namespace game {
         std::optional<std::uintptr_t> graph_sound_post_call;
         std::optional<std::uintptr_t> pad_vibration_enabled;
         std::optional<std::uintptr_t> pad_xinput_set_state_call;
+        std::optional<std::uintptr_t> carriage_boost_pressed;
+        std::optional<std::uintptr_t> input_action_held;
     };
 
     struct ScanEntry {
@@ -79,6 +81,13 @@ namespace game {
         {.name="PAD_VIBRATION_ENABLED",  .field=&Addresses::pad_vibration_enabled,  .offset=0x00, .bytes="48 8B 8B 84 02 00 00 F3 0F 10 01 F3 0F 59 05 ? ? ? ? F3 48 0F 2C C0 66 89 44 24 50"},
         // XInput pad update: call XInputSetState(userIndex, &vibration) thunk.
         {.name="PAD_XINPUT_SET_STATE",   .field=&Addresses::pad_xinput_set_state_call, .offset=0x0B, .bytes="8B 8B 80 02 00 00 48 8D 54 24 50 E8 ? ? ? ? 48 8B CB E8"},
+        // Pad "button just pressed" (pad rcx, button edx): prev[+0x18] == 0 && cur[+0x38] != 0.
+        // Input "action just pressed" query (1.53 only: anchored on its call to the pad press check, as two
+        // sibling queries share the rest). Hook its shared tail: mov r15,[rsp+78h], 0x110 bytes on.
+        // Carriage input step: call "action just pressed"(input rbp, 137 = boost) / mov r8,r15 <- here / ... / mov [r14+11h],al.
+        {.name="CARRIAGE_BOOST_PRESSED", .field=&Addresses::carriage_boost_pressed, .offset=0x11, .bytes="BA 89 00 00 00 48 8B CD 41 88 46 10 E8 ? ? ? ? 4D 8B C7 48 8B D5 49 8B CE 41 88 46 11"},
+        // Input "action held" query (input rcx, action edx, min hold seconds xmm2, check context r9b, record prompt [rsp+28h]).
+        {.name="INPUT_ACTION_HELD",      .field=&Addresses::input_action_held,      .offset=0x00, .bytes="40 57 41 56 48 83 EC 58 0F 29 74 24 30 8B FA 4C 8B F1 0F 28 F2 85 D2 0F 84"},
     });
     // clang-format on
 } // namespace game

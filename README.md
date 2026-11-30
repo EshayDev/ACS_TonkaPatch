@@ -14,6 +14,7 @@
 - Disable camera smoothing.
 - Fix the DxDiag startup freeze.
 - Fix the London Drift perk above 70fps.
+- Hold A to boost the carriage instead of mashing it.
 - Stop Secrets of London music box tunes playing after loads and fast travel.
 - Restore Xbox impulse trigger rumble.
 - Show PlayStation prompts for the DualShock 4 v2 and force a button prompt style.

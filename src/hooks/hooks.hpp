@@ -10,6 +10,7 @@
 #include "hooks/ds4v2_fix.hpp"
 #include "hooks/early_status.hpp"
 #include "hooks/flip_model.hpp"
+#include "hooks/hold_to_boost.hpp"
 #include "hooks/fps_unlock.hpp"
 #include "hooks/impulse_triggers.hpp"
 #include "hooks/language_unlock.hpp"
@@ -32,6 +33,7 @@ namespace hooks {
                                game::PromptOverrideHook,
                                game::CameraSmoothingHook,
                                game::CarriageVelocityFixHook,
+                               game::HoldToBoostHook,
                                game::MusicBoxFixHook,
                                game::ImpulseTriggersHook,
                                game::FPSUnlockHook,
