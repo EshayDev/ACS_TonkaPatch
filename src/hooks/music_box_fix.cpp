@@ -18,11 +18,13 @@ namespace hooks {
     namespace {
         using Tag = game::MusicBoxFixHook;
 
-        // Wwise event IDs of the music box tunes (sounds_sfx_music.pck). The
-        // tracks they play are the music box themes and the wind-up sound.
+        // Wwise event IDs of the music box tunes (sounds_sfx_music.pck): all 8 play
+        // events under the music box parent node 383788394. The tracks they play
+        // are the music box themes and the wind-up sound.
         constexpr auto k_music_box_events = std::to_array<std::uint32_t>({
             2958770727,
             2990751982,
+            3107062274,
             3207728009,
             3358035141,
             3476022806,
