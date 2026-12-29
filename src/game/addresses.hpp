@@ -40,6 +40,23 @@ namespace game {
         std::optional<std::uintptr_t> pad_xinput_set_state_call;
         std::optional<std::uintptr_t> carriage_boost_pressed;
         std::optional<std::uintptr_t> input_action_held;
+        std::optional<std::uintptr_t> human_vtable_lea;
+        std::optional<std::uintptr_t> human_of;
+        std::optional<std::uintptr_t> nav_walk;
+        std::optional<std::uintptr_t> nav_run;
+        std::optional<std::uintptr_t> nav_quickshot;
+        std::optional<std::uintptr_t> condition_true;
+        std::optional<std::uintptr_t> assassin_dispatch_ret;
+        std::optional<std::uintptr_t> assassin_check_ret_a;
+        std::optional<std::uintptr_t> assassin_check_ret_b;
+        std::optional<std::uintptr_t> eagle_behaviour_update;
+        std::optional<std::uintptr_t> eagle_switch_off;
+        std::optional<std::uintptr_t> eagle_can_turn_on;
+        std::optional<std::uintptr_t> eagle_switch_on;
+        std::optional<std::uintptr_t> eagle_should_stop;
+        std::optional<std::uintptr_t> eagle_manager_vtable_lea;
+        std::optional<std::uintptr_t> eagle_behaviour_vtable_lea;
+        std::optional<std::uintptr_t> eagle_component_vtable_lea;
     };
 
     struct ScanEntry {
@@ -88,6 +105,35 @@ namespace game {
         {.name="CARRIAGE_BOOST_PRESSED", .field=&Addresses::carriage_boost_pressed, .offset=0x11, .bytes="BA 89 00 00 00 48 8B CD 41 88 46 10 E8 ? ? ? ? 4D 8B C7 48 8B D5 49 8B CE 41 88 46 11"},
         // Input "action held" query (input rcx, action edx, min hold seconds xmm2, check context r9b, record prompt [rsp+28h]).
         {.name="INPUT_ACTION_HELD",      .field=&Addresses::input_action_held,      .offset=0x00, .bytes="40 57 41 56 48 83 EC 58 0F 29 74 24 30 8B FA 4C 8B F1 0F 28 F2 85 D2 0F 84"},
+        // Human (character) constructor: lea rax,[Human vtable] <- here.
+        {.name="HUMAN_VTABLE_LEA", .field=&Addresses::human_vtable_lea, .offset=0x00, .bytes="48 8D 05 ? ? ? ? 48 8D 35 ? ? ? ? 48 89 07 48 8D 8F 20 07 00 00"},
+        // Entity -> its Human object.
+        {.name="HUMAN_OF", .field=&Addresses::human_of, .offset=0x00, .bytes="48 89 5C 24 08 57 48 83 EC 20 48 8B D9 48 85 C9 74 70"},
+        // Navigation callbacks (graph callback 142) of the walk, run and quickshot states:
+        // (node, direction, speed xmm2, high profile r9b, handled [rsp+28h]).
+        {.name="NAV_WALK", .field=&Addresses::nav_walk, .offset=0x00, .bytes="48 8B C4 48 89 58 10 48 89 68 18 48 89 78 20 41 56 48 81 EC 90 00 00 00"},
+        {.name="NAV_RUN", .field=&Addresses::nav_run, .offset=0x00, .bytes="48 89 5C 24 08 48 89 74 24 10 44 88 4C 24 20 57 48 83 EC 50"},
+        {.name="NAV_QUICKSHOT", .field=&Addresses::nav_quickshot, .offset=0x00, .bytes="48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 60 48 8B 79 28"},
+        // Graph condition callback that only answers true: mov byte [rdx],1 / ret (anchored on the next function).
+        {.name="CONDITION_TRUE", .field=&Addresses::condition_true, .offset=0x00, .bytes="C6 02 01 C3 CC CC CC CC CC CC CC CC CC CC CC CC 48 8B 41 28"},
+        // Return addresses of the calls that evaluate attack conditions: the action dispatcher,
+        // and the two assassination checks.
+        {.name="ASSASSIN_DISPATCH_RET", .field=&Addresses::assassin_dispatch_ret, .offset=0x0C, .bytes="88 AC 24 90 00 00 00 E8 ? ? ? ? 40 38 AC 24 90 00 00 00"},
+        {.name="ASSASSIN_CHECK_RET_A", .field=&Addresses::assassin_check_ret_a, .offset=0x0C, .bytes="48 8B 4B 10 49 8B D4 E8 ? ? ? ? 84 C0 74 05 40 B6 01 EB 03"},
+        {.name="ASSASSIN_CHECK_RET_B", .field=&Addresses::assassin_check_ret_b, .offset=0x0C, .bytes="48 8B 4E 10 49 8B D7 E8 ? ? ? ? 44 0F B6 E8 88 85 28 01 00 00"},
+        // Player behaviour update (behaviour vtable slot 72); switches Eagle Vision off while sprinting.
+        {.name="EAGLE_BEHAVIOUR_UPDATE", .field=&Addresses::eagle_behaviour_update, .offset=0x00, .bytes="48 89 5C 24 18 56 48 83 EC 30 48 8B 59 18 0F 29 74 24 20"},
+        // EagleVisionManager: switch off (mgr, false), can turn on (mgr), switch on (mgr, true).
+        {.name="EAGLE_SWITCH_OFF", .field=&Addresses::eagle_switch_off, .offset=0x00, .bytes="48 89 5C 24 08 57 48 83 EC 20 B8 FD FF 00 00 0F B6 DA"},
+        {.name="EAGLE_CAN_TURN_ON", .field=&Addresses::eagle_can_turn_on, .offset=0x00, .bytes="48 83 EC 28 F6 41 50 01 74 07 32 C0 48 83 C4 28"},
+        {.name="EAGLE_SWITCH_ON", .field=&Addresses::eagle_switch_on, .offset=0x00, .bytes="48 89 5C 24 18 57 48 83 EC 30 0F B6 FA 0F B7 51 50"},
+        // EagleVisionComponent "must stop" query (component vtable +0x238).
+        {.name="EAGLE_SHOULD_STOP", .field=&Addresses::eagle_should_stop, .offset=0x00, .bytes="48 83 EC 28 E8 ? ? ? ? 84 C0 0F 94 C0 48 83 C4 28 C3 CC CC CC CC CC CC CC CC CC CC CC CC CC 48 89 5C 24 08 57 48 83 EC 30"},
+        // Constructors: lea rax,[vtable] <- here, for the EagleVisionManager, the behaviour component
+        // and the EagleVisionComponent.
+        {.name="EAGLE_MANAGER_VTABLE_LEA", .field=&Addresses::eagle_manager_vtable_lea, .offset=0x00, .bytes="48 8D 05 ? ? ? ? 0F 57 C0 48 89 07 48 8D 4F 40"},
+        {.name="EAGLE_BEHAVIOUR_VTABLE_LEA", .field=&Addresses::eagle_behaviour_vtable_lea, .offset=0x00, .bytes="48 8D 05 ? ? ? ? 48 8D 3D ? ? ? ? 48 8D 8B 10 0C 00 00"},
+        {.name="EAGLE_COMPONENT_VTABLE_LEA", .field=&Addresses::eagle_component_vtable_lea, .offset=0x00, .bytes="48 8D 05 ? ? ? ? 33 FF 48 8D 8B C0 00 00 00"},
     });
     // clang-format on
 } // namespace game

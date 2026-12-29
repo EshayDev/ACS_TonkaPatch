@@ -262,6 +262,33 @@ namespace init {
             early::install_cloth_override();
         }
 
+        if (get_bool("Aegis Simply Evie Look", "Enabled", "false")) {
+            early::enable_forge_patch(early::ForgePatch::AegisLook);
+        }
+        if (get_bool("Gameplay Tweaks", "Enabled", "false")) {
+            if (get_bool("Gameplay Tweaks", "QuickLoot", "true")) {
+                early::enable_forge_patch(early::ForgePatch::QuickLoot);
+            }
+        }
+        if (get_bool("Chameleon Fix", "Enabled", "false")) {
+            early::enable_forge_patch(early::ForgePatch::NoChameleonInvisibility);
+        }
+        if (get_bool("Outfit Tweaks", "Enabled", "false")) {
+            if (get_bool("Outfit Tweaks", "NoTopHats", "true")) {
+                early::enable_forge_patch(early::ForgePatch::NoTopHats);
+            }
+            if (get_bool("Outfit Tweaks", "NoCapes", "true")) {
+                early::enable_forge_patch(early::ForgePatch::NoCapes);
+            }
+            if (get_bool("Outfit Tweaks", "NoKukri", "true")) {
+                early::enable_forge_patch(early::ForgePatch::NoKukri);
+            }
+            if (get_bool("Outfit Tweaks", "HideLaunchers", "true")) {
+                early::enable_forge_patch(early::ForgePatch::HideLaunchers);
+            }
+        }
+        early::install_forge_patches();
+
         if (get_bool("Flip Model", "Enabled", "true")) {
             early::FlipModelSettings flip;
             flip.allow_tearing  = get_bool("Flip Model", "AllowTearing", "true");
